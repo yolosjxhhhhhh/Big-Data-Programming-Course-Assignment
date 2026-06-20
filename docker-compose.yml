@@ -1,0 +1,152 @@
+services:
+  postgres-metastore:
+    image: postgres:14
+    container_name: telecom-postgres-metastore
+    hostname: postgres-metastore
+    environment:
+      POSTGRES_DB: metastore_db
+      POSTGRES_USER: hive
+      POSTGRES_PASSWORD: hivepw
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_metastore_data:/var/lib/postgresql/data
+
+  namenode:
+    image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
+    container_name: telecom-namenode
+    hostname: namenode
+    environment:
+      CLUSTER_NAME: telecom-cluster
+      CORE_CONF_fs_defaultFS: hdfs://namenode:9000
+      HDFS_CONF_dfs_replication: 1
+    ports:
+      - "9870:9870"
+      - "9000:9000"
+    volumes:
+      - namenode_data:/hadoop/dfs/name
+      - ./:/opt/project
+
+  datanode:
+    image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
+    container_name: telecom-datanode
+    hostname: datanode
+    depends_on:
+      - namenode
+    environment:
+      CORE_CONF_fs_defaultFS: hdfs://namenode:9000
+      HDFS_CONF_dfs_replication: 1
+      SERVICE_PRECONDITION: namenode:9870
+    ports:
+      - "9864:9864"
+    volumes:
+      - datanode_data:/hadoop/dfs/data
+      - ./:/opt/project
+
+  spark-master:
+    image: apache/spark:3.5.1-scala2.12-java11-python3-ubuntu
+    container_name: telecom-spark-master
+    hostname: spark-master
+    depends_on:
+      - namenode
+    command:
+      [
+        "/opt/spark/bin/spark-class",
+        "org.apache.spark.deploy.master.Master",
+        "--host",
+        "spark-master",
+        "--port",
+        "7077",
+        "--webui-port",
+        "8080"
+      ]
+    ports:
+      - "7077:7077"
+      - "8080:8080"
+    volumes:
+      - ./:/opt/project
+      - ./config/hadoop/core-site.xml:/opt/spark/conf/core-site.xml:ro
+      - ./config/hadoop/hdfs-site.xml:/opt/spark/conf/hdfs-site.xml:ro
+
+  spark-worker:
+    image: apache/spark:3.5.1-scala2.12-java11-python3-ubuntu
+    container_name: telecom-spark-worker
+    hostname: spark-worker
+    depends_on:
+      - spark-master
+    command:
+      [
+        "/opt/spark/bin/spark-class",
+        "org.apache.spark.deploy.worker.Worker",
+        "--webui-port",
+        "8081",
+        "--cores",
+        "2",
+        "--memory",
+        "2G",
+        "spark://spark-master:7077"
+      ]
+    ports:
+      - "8081:8081"
+    volumes:
+      - ./:/opt/project
+      - ./config/hadoop/core-site.xml:/opt/spark/conf/core-site.xml:ro
+      - ./config/hadoop/hdfs-site.xml:/opt/spark/conf/hdfs-site.xml:ro
+
+  hive-metastore:
+    image: apache/hive:4.0.0
+    container_name: telecom-hive-metastore
+    hostname: hive-metastore
+    depends_on:
+      - postgres-metastore
+      - namenode
+    environment:
+      SERVICE_NAME: metastore
+      DB_DRIVER: postgres
+      SERVICE_OPTS: >-
+        -Djavax.jdo.option.ConnectionURL=jdbc:postgresql://postgres-metastore:5432/metastore_db
+        -Djavax.jdo.option.ConnectionDriverName=org.postgresql.Driver
+        -Djavax.jdo.option.ConnectionUserName=hive
+        -Djavax.jdo.option.ConnectionPassword=hivepw
+    ports:
+      - "9083:9083"
+    volumes:
+      - hive_metastore_data:/opt/hive/data
+      - ./:/opt/project
+      - ./jars/postgresql-42.7.3.jar:/opt/hive/lib/postgresql-42.7.3.jar:ro
+      - ./config/hadoop/core-site.xml:/opt/hive/conf/core-site.xml:ro
+      - ./config/hadoop/hdfs-site.xml:/opt/hive/conf/hdfs-site.xml:ro
+      - ./config/hive/hive-site.xml:/opt/hive/conf/hive-site.xml:ro
+
+  hive-server:
+    image: apache/hive:4.0.0
+    container_name: telecom-hive-server
+    hostname: hive-server
+    depends_on:
+      - hive-metastore
+    environment:
+      SERVICE_NAME: hiveserver2
+      DB_DRIVER: postgres
+      SERVICE_OPTS: >-
+        -Dhive.metastore.uris=thrift://hive-metastore:9083
+        -Djavax.jdo.option.ConnectionURL=jdbc:postgresql://postgres-metastore:5432/metastore_db
+        -Djavax.jdo.option.ConnectionDriverName=org.postgresql.Driver
+        -Djavax.jdo.option.ConnectionUserName=hive
+        -Djavax.jdo.option.ConnectionPassword=hivepw
+      IS_RESUME: "true"
+    ports:
+      - "10010:10000"
+      - "10002:10002"
+    volumes:
+      - hive_metastore_data:/opt/hive/data
+      - ./:/opt/project
+      - ./jars/postgresql-42.7.3.jar:/opt/hive/lib/postgresql-42.7.3.jar:ro
+      - ./config/hadoop/core-site.xml:/opt/hive/conf/core-site.xml:ro
+      - ./config/hadoop/hdfs-site.xml:/opt/hive/conf/hdfs-site.xml:ro
+      - ./config/hive/hive-site.xml:/opt/hive/conf/hive-site.xml:ro
+
+volumes:
+  namenode_data:
+  datanode_data:
+  hive_metastore_data:
+  postgres_metastore_data:

@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+.pytest_cache/
+.venv/
+*.pyc
+*.pyo
+
+# Generated data & output
+data/raw/*.csv
+data/processed/
+output/reports/
+output/charts/
+
+# IDE
+.vscode/
+.idea/
+
+# Docker volumes
+*.data
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Temp logs
+*.log
+
+# Keep dirs structure
+!data/raw/.gitkeep
+!output/.gitkeep
+report_insert_utils.py
